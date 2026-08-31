@@ -48,7 +48,7 @@
 块注释过滤、迁移缺 adopted 默认值、迁移 type/keep 刷新、隐私正则漏 URL。
 原则：每个声称都经真实数据验证，不"写完就说能用"。
 
-## 测试脚本（D:\pi-workspace\pi-mem-extension\）
+## 回归测试
 
 - `test-bm25.mjs`：检索单测（2+3-gram 中文召回）
 - `bench-inject.mjs`：注入全链路性能基准（实测 2.5-3.2ms/轮）

@@ -37,7 +37,7 @@ mcp/server.ts MCP 适配层：stdio JSON-RPC 2.0，任何 MCP 客户端接入
 
 ```bash
 # 复制到 pi 扩展目录（或以 pi 包安装）
-git clone https://github.com/<you>/pi-mem ~/.pi/agent/extensions/pi-mem
+git clone https://github.com/May5921/pi-mem ~/.pi/agent/extensions/pi-mem
 # 或 pi install（发布后）
 pi install npm:pi-mem
 # 重启 pi 或 /reload —— 自动生效
