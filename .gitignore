@@ -1,0 +1,16 @@
+# 运行时文件
+.meta.json
+*.lock
+.last-scan
+
+# 记忆数据（示例目录，用户自己的记忆不进仓库）
+sample-memory/
+!sample-memory/README.md
+
+# Node
+node_modules/
+dist/
+
+# 系统
+.DS_Store
+Thumbs.db
