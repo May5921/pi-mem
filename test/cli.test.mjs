@@ -13,7 +13,7 @@ test('Pi CLI: clean install, cross-process recall, optional reflection, trust', 
     cwd = join(dir, 'repo'),
     pkg = join(dir, 'pi-grow');
   for (const d of [agent, cwd, pkg]) mkdirSync(d);
-  for (const f of ['index.ts', 'memory.ts', 'package.json']) cpSync(resolve(f), join(pkg, f));
+  for (const f of ['index.ts', 'memory.ts', 'grow.ts', 'package.json']) cpSync(resolve(f), join(pkg, f));
   const calls = [];
   const server = createServer(async (req, res) => {
     let body = '';
