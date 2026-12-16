@@ -1,16 +1,26 @@
 {
-  "name": "pi-mem",
-  "version": "1.1.0",
-  "description": "第一性原理记忆引擎：纯 markdown + BM25 + 计数器，零依赖。三大不变量（可追溯性/价值信号/更新不变式）+ 隐私过滤。pi 扩展 / MCP server 双适配。",
+  "name": "pi-grow",
+  "version": "0.1.0",
+  "private": true,
   "type": "module",
+  "description": "Local Markdown memory and evidence-based skill drafts for Pi",
   "license": "MIT",
-  "main": "./index.ts",
-  "exports": {
-    ".": "./core.ts",
-    "./mcp": "./mcp/server.ts"
+  "keywords": [
+    "pi-package"
+  ],
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
   },
-  "keywords": ["pi", "memory", "mcp", "markdown", "bm25", "agent"],
-  "engines": {
-    "node": ">=22.6"
+  "scripts": {
+    "test": "node --test test/*.test.mjs",
+    "check": "tsc --noEmit --skipLibCheck --allowImportingTsExtensions --module nodenext --target es2023 --strict index.ts"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.10.0",
+    "@earendil-works/pi-ai": "1.10.0",
+    "@types/node": "24",
+    "typescript": "5.9.3"
   }
 }

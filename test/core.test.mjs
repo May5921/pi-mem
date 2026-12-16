@@ -1,0 +1,198 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import grow, { correction } from '../index.ts';
+import { add, read, change, dirs, rate, recall, clean } from '../memory.ts';
+const root = mkdtempSync(join(tmpdir(), 'grow-unit-'));
+process.env.PI_CODING_AGENT_DIR = root;
+test.after(() => rmSync(root, { recursive: true, force: true }));
+function setup() {
+  const cwd = mkdtempSync(join(root, 'proj-'));
+  const h = {},
+    notices = [];
+  const ctx = { cwd, isProjectTrusted: () => true, ui: { notify: (s) => notices.push(s) } };
+  grow({ on: (n, f) => (h[n] = f), registerCommand: (n, c) => (h[n] = c.handler) });
+  const start = (prompt) => h.before_agent_start({ messageType: 'user', prompt }, ctx);
+  const end = async (aborted = false, stopReason = 'stop') => {
+    h.agent_end({
+      messages: [{ role: 'assistant', stopReason, content: [{ type: 'text', text: '构建成功' }] }],
+    });
+    await h.agent_settled({ aborted }, ctx);
+  };
+  return {
+    cwd,
+    d: dirs(cwd)[0],
+    h,
+    ctx,
+    start,
+    end,
+    cmd: async (s) => {
+      await h.grow(s, ctx);
+      return notices.at(-1);
+    },
+  };
+}
+test('repo root shared by nested directories', () => {
+  const { cwd } = setup();
+  mkdirSync(join(cwd, '.git'));
+  mkdirSync(join(cwd, 'src'));
+  assert.deepEqual(dirs(cwd), dirs(join(cwd, 'src')));
+});
+test('Chinese and English aliases rank matching evidence above noise', () => {
+  const rows = [];
+  for (const s of [
+    '登录页禁用绿色',
+    '优先核对部署路径',
+    '导航不要过深',
+    '使用测试环境',
+    '底部导航必须采用 M3',
+  ])
+    add(rows, s).state = 'active';
+  for (const q of ['帮我改一下底部导航', '把底栏换成系统样式', 'Navigation Bar', 'Shell M3'])
+    assert.match(recall(rows, q), /必须采用/);
+  assert.equal(recall(rows, '无关任务'), '');
+  assert.ok(recall(rows, '底栏', 10).length <= 10);
+});
+test('same memory deduplicates and repeated proof cannot promote', () => {
+  const a = [];
+  const e = add(a, 'Build');
+  add(a, 'build');
+  assert.equal(a.length, 1);
+  rate(e, true, 'run1');
+  rate(e, true, 'run1');
+  assert.equal(e.state, 'trial');
+  rate(e, true, 'run2');
+  assert.equal(e.state, 'active');
+  rate(e, false, 'run3');
+  rate(e, false, 'run4');
+  assert.equal(recall(a, 'build'), '');
+});
+test('undo rejects manual edits', () => {
+  const { d } = setup();
+  change(d, (a) => add(a, 'original'));
+  writeFileSync(join(d, 'MEMORY.md'), 'manually edited');
+  assert.throws(() => change(d, 'undo'));
+  assert.throws(() => change(d, (a) => add(a, 'new')));
+});
+test('concurrent lock blocks lost updates', () => {
+  const { d } = setup();
+  change(d, (a) => {
+    add(a, 'outer');
+    assert.throws(() => change(d, (b) => add(b, 'inner')));
+  });
+  assert.equal(read(d)[0].text, 'outer');
+});
+test('credentials and reserved syntax blocked', () => {
+  for (const s of ['api_key=1234', 'Bearer abc', '<!-- marker -->', '密码：1234'])
+    assert.throws(() => clean(s));
+});
+test('untrusted, paused and custom triggers never write', async () => {
+  const { d, h, ctx, cmd, start, end } = setup();
+  ctx.isProjectTrusted = () => false;
+  start('记住：foo');
+  await end();
+  ctx.isProjectTrusted = () => true;
+  await cmd('pause');
+  start('记住：bar');
+  await end();
+  await cmd('resume');
+  h.before_agent_start({ messageType: 'custom' }, ctx);
+  await end();
+  assert.deepEqual(read(d), []);
+});
+test('aborts and failed final responses cannot teach', async () => {
+  const { d, start, end } = setup();
+  start('记住：abc');
+  await end(true);
+  start('记住：xyz');
+  await end(false, 'error');
+  assert.deepEqual(read(d), []);
+});
+test('candidate isolation, approval, undo and forget', async () => {
+  const { cmd, d, start, end } = setup();
+  start('不对，底部导航要用 M3');
+  await end();
+  const id = read(d)[0].id;
+  assert.equal(start('底栏'), undefined);
+  await cmd('approve ' + id);
+  assert.match(start('底栏').message.content, /M3/);
+  await cmd('undo');
+  assert.equal(read(d)[0].state, 'trial');
+  await cmd('forget ' + id);
+  assert.deepEqual(read(d), []);
+  assert.equal(existsSync(join(d, 'previous.md')), false);
+});
+test('manual skill export requires two distinct observations', async () => {
+  const { cmd, d } = setup();
+  await cmd('learn 部署前检查产物');
+  const id = read(d)[0].id;
+  assert.match(await cmd('skill ' + id), /需要两条/);
+  for (const s of ['101', '102']) await cmd('good ' + id + ' ' + s);
+  await cmd('skill ' + id);
+  assert.match(readFileSync(join(d, 'drafts', 'grow-' + id, 'SKILL.md'), 'utf8'), /部署前检查产物/);
+});
+test('duplicate settlement does not rerun reflection', async () => {
+  const { cmd, start, end, ctx, h, d } = setup();
+  let n = 0;
+  ctx.modelRegistry = {
+    find: () => ({}),
+    complete: async () => {
+      n++;
+      return { stopReason: 'stop', content: [{ type: 'text', text: 'SKIP' }] };
+    },
+  };
+  await cmd('settings local/mock');
+  start('普通任务');
+  await end();
+  assert.equal(n, 0);
+  start('build');
+  for (const isError of [true, false]) h.tool_result({ toolName: 'bash', isError });
+  await end();
+  await end();
+  assert.equal(n, 1);
+  assert.deepEqual(read(d), []);
+});
+test('explicit global rules shared, project rules isolated', async () => {
+  const a = setup(),
+    b = setup();
+  await a.cmd('remember Shell private');
+  assert.equal(b.start('Shell'), undefined);
+  await a.cmd('global remember global style');
+  assert.match(b.start('style').message.content, /global style/);
+  await a.cmd('global forget ' + read(dirs(a.cwd)[1])[0].id);
+});
+test('self-corrections are not treated as agent feedback', () => {
+  assert.equal(correction('不对，我之前说错了'), false);
+  assert.equal(correction('你这个不行啊'), true);
+});
+test('four concurrent Pi writers retain every update', async () => {
+  const { d } = setup();
+  const { execFile } = await import('node:child_process');
+  const { promisify } = await import('node:util');
+  await Promise.all(
+    [0, 1, 2, 3].map((i) =>
+      promisify(execFile)(process.execPath, [
+        '--input-type=module',
+        '-e',
+        "import {add,change} from './memory.ts'; change(process.argv[1],rows=>add(rows,process.argv[2]))",
+        d,
+        'writer' + i,
+      ]),
+    ),
+  );
+  assert.equal(read(d).length, 4);
+});
+test('pause discards a late reflection', async () => {
+  const { cmd, start, end, ctx, d } = setup();
+  let resolve;
+  ctx.modelRegistry = { find: () => ({}), complete: () => new Promise((r) => (resolve = r)) };
+  await cmd('settings local/mock');
+  start('不对，底栏应该更紧凑');
+  const result = end();
+  await cmd('pause');
+  resolve({ stopReason: 'stop', content: [{ type: 'text', text: '过期的后台结果' }] });
+  await result;
+  assert.deepEqual(read(d), []);
+});

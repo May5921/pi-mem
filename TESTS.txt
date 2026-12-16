@@ -1,0 +1,35 @@
+
+added 122 packages in 6s
+
+> pi-grow@0.1.0 check
+> tsc --noEmit --skipLibCheck --allowImportingTsExtensions --module nodenext --target es2023 --strict index.ts
+
+
+> pi-grow@0.1.0 test
+> node --test test/*.test.mjs
+
+✔ Pi CLI: clean install, cross-process recall, optional reflection, trust (2841.730806ms)
+✔ repo root shared by nested directories (3.498233ms)
+✔ Chinese and English aliases rank matching evidence above noise (6.304282ms)
+✔ same memory deduplicates and repeated proof cannot promote (0.675673ms)
+✔ undo rejects manual edits (2.880118ms)
+✔ concurrent lock blocks lost updates (257.599388ms)
+✔ credentials and reserved syntax blocked (0.210682ms)
+✔ untrusted, paused and custom triggers never write (1.229447ms)
+✔ aborts and failed final responses cannot teach (0.626409ms)
+✔ candidate isolation, approval, undo and forget (2.780642ms)
+✔ manual skill export requires two distinct observations (2.147094ms)
+✔ duplicate settlement does not rerun reflection (2.272029ms)
+✔ explicit global rules shared, project rules isolated (1.941718ms)
+✔ self-corrections are not treated as agent feedback (0.10604ms)
+✔ four concurrent Pi writers retain every update (199.392087ms)
+✔ pause discards a late reflection (1.434475ms)
+ℹ tests 16
+ℹ suites 0
+ℹ pass 16
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 2999.452652
+1000 entries, 100 local reads + recalls, warm FS, Node v24.24.0 p50 6.14 ms p95 9.76 ms
