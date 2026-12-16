@@ -1,10 +1,10 @@
-# pi-grow 0.1.0
+# pi-grow 0.2.0-alpha.1
 
-给 Pi 的本地 Markdown 记忆扩展。只依赖 Pi 自身和 Node 标准库。用 Pi 1.10.0、Node 24 验证。
+给 Pi 的统一记忆与成长扩展：普通记忆、项目规则、候选经验共用一个 Markdown 存储。只依赖 Pi 自身和 Node 标准库。用 Pi 1.10.0、Node 24 验证。
 
 ## 安装
 
-在已安装 Pi 的机器上运行以下命令。请保留 `--branch pi-grow`，默认分支是另一个项目。已下载源码包的用户可解压为 `pi-grow` 并跳过第一行。
+在已安装 Pi 的机器上运行以下命令。请保留 `--branch refactor/unified-grow`，默认分支仍是旧版 Pi-Mem。已下载源码包的用户可解压为 `pi-grow` 并跳过第一行。
 
 ```sh
 git clone --single-branch --branch pi-grow https://github.com/May5921/pi-mem.git pi-grow
@@ -44,3 +44,17 @@ pi install "$PWD/pi-grow"
 在 pi-grow 目录使用 Node 24 运行 `npm ci --ignore-scripts`、`npm run check`、`npm test`、`node test/bench.mjs`。CLI 测试使用独立临时目录及本地 HTTP 模型替身，不需要提供 API key。基准测试不包括模型延迟。详见 TESTS.txt。
 
 本版不自动改写现有 Skill 或 AGENTS.md，不做语义合并、历史任务重放、基于运行结果的自动因果评分或按时间自动遗忘。归档停用一条记录不会回滚业务代码。
+
+## 统一记忆（v0.2 alpha）
+
+- /grow save <事实>：普通事实或偏好，相关任务才召回。
+- /grow search <关键词>：搜索当前范围内已启用的记忆。
+- /grow edit <ID> <新事实>：按稳定 ID 修改普通记忆；不会根据关键词猜测冲突。
+- /grow global save <事实>：用户明确保存全局事实。
+- 原有 /grow remember、learn、review、good、bad、skill、undo、forget 继续可用。
+- Pi 模型工具：memory_write、memory_search、memory_read、memory_forget、grow_learn。普通记忆可由模型按需写入；模型只能提出候选经验，不能调用审批或评分。模型删除需本轮明确提出遗忘且包含 ID；也可直接用 /grow forget ID。
+- 模型写入仅限可信项目的项目范围；暂停状态禁止模型工具。全局写入由用户命令明确指定。
+- 既有 Grow MEMORY.md 无需迁移。旧 Pi-Mem 的 MEMORY.md、Lore 与 records-v2 不会自动导入，避免跨项目混入或复活删除记录。请审阅后使用 /grow save 或 /grow global save 导入需要的事实；不删除原文件。
+- 当前统一版只提供 Pi 扩展；旧独立 MCP server 尚未接入这套存储。不要同时安装旧 Pi-Mem 与本扩展。
+- 现有词法检索与有限别名不等同于语义搜索；事实与经验的分类依赖模型判断，并非自动验证事实真伪。
+- 旧 TESTS.txt 是 0.1.0 的历史测试结果，不代表本版已经通过。以本分支 CI 为准。
