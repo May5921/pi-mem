@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import grow, { correction } from '../index.ts';
-import { add, read, change, dirs, rate, recall, clean } from '../memory.ts';
+import { add, read, change, dirs, rate, recall, clean, searchScoped } from '../memory.ts';
 const root = mkdtempSync(join(tmpdir(), 'grow-unit-'));
 process.env.PI_CODING_AGENT_DIR = root;
 test.after(() => rmSync(root, { recursive: true, force: true }));
@@ -112,8 +112,9 @@ test('aborts and failed final responses cannot teach', async () => {
   assert.deepEqual(read(d), []);
 });
 test('candidate isolation, approval, undo and forget', async () => {
-  const { cmd, d, start, end } = setup();
+  const { cmd, d, start, end, tool } = setup();
   start('不对，底部导航要用 M3');
+  await tool('grow_learn',{text:'底部导航使用 M3'});
   await end();
   const id = read(d)[0].id;
   assert.equal(start('底栏'), undefined);
@@ -228,4 +229,67 @@ test('ordinary memory cannot bypass lesson evidence and trust', async () => {
   a.ctx.isProjectTrusted=()=>true;
   await a.cmd('pause');
   assert.equal((await a.tool('memory_write',{summary:'Paused'})).details.ok,false);
+});
+
+test('legacy grouped upgrade preserves keys and metadata; undo remains compatible',()=>{
+  const {d}=setup();
+  mkdirSync(d,{recursive:true});
+  const old='# Pi Grow\n\n## 1234567890\n<!-- {"state":"active","kind":"rule","ok":[],"bad":[],"date":"2026-12-01"} -->\n\nOriginal preference\n';
+  writeFileSync(join(d,'MEMORY.md'),old);
+  assert.equal(read(d)[0].id,'1234567890');
+  change(d,rows=>add(rows,'New durable fact','memory'));
+  const raw=readFileSync(join(d,'MEMORY.md'),'utf8');
+  assert.match(raw,/## Facts and preferences/);
+  assert.match(raw,/## Rules/);
+  assert.match(raw,/### 1234567890/);
+  assert.equal(read(d).find(e=>e.id==='1234567890').date,'2026-12-01');
+  change(d,'undo');
+  assert.equal(readFileSync(join(d,'MEMORY.md'),'utf8'),old);
+});
+test('default no raw correction capture; main model proposes only when useful',async()=>{
+  const a=setup();
+  a.start('不对，这一次先取消操作');
+  await a.end();
+  assert.deepEqual(read(a.d),[]);
+  a.start('不对，构建前先检查版本');
+  await a.tool('grow_learn',{text:'构建前检查依赖版本'});
+  await a.end();
+  assert.equal(read(a.d).length,1);
+  assert.equal(read(a.d)[0].state,'trial');
+});
+test('retrieval quality fixtures: relevant evidence, no-memory baseline, noise, scope and budget',()=>{
+  const project=[],global=[];
+  add(project,'Project uses Rust CLI','memory');
+  add(project,'Project uses Python for analytics','memory');
+  add(project,'底部导航使用原生 M3 指示器','rule');
+  add(project,'Never publish unverified artifacts','lesson');
+  add(global,'Deploy production using signed release artifacts','memory');
+  add(global,'底部导航使用原生 M3 指示器','rule');
+  const queries=[
+    ['Rust CLI','Project uses Rust CLI'],
+    ['Python analytics','Project uses Python for analytics'],
+    ['Navigation Bar','底部导航使用原生 M3 指示器'],
+    ['signed release artifacts','Deploy production using signed release artifacts'],
+  ];
+  for(const [q,wanted] of queries){
+    const baseline=recall([],q);
+    const actual=recall([...project,...global],q);
+    assert.equal(baseline.includes(wanted),false);
+    assert.ok(actual.includes(wanted),q);
+    assert.ok(actual.length<=640);
+    assert.equal(actual.includes('Never publish'),false);
+  }
+  assert.equal(searchScoped(project,global,'signed release artifacts',1)[0].scope,'global');
+  assert.equal(recall([...project,...global],'请帮我').split('底部导航使用原生 M3 指示器').length-1,1);
+  assert.equal(recall(project.filter(e=>e.kind!=='rule'),'please help me use it'),'');
+});
+test('a model-proposed lesson prevents duplicate optional reflection',async()=>{
+  const a=setup();let calls=0;
+  a.ctx.modelRegistry={find:()=>({}),complete:async()=>{calls++;return {stopReason:'stop',content:[{type:'text',text:'SKIP'}]}}};
+  await a.cmd('settings local/mock');
+  a.start('不对，先检查构建');
+  await a.tool('grow_learn',{text:'检查构建产物'});
+  await a.end();
+  assert.equal(calls,0);
+  assert.equal(read(a.d).length,1);
 });
