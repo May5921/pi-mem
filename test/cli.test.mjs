@@ -24,7 +24,7 @@ test('Pi CLI: install, baseline, native context recall, trust and no extra reque
     const probe=body.includes('GROW_SAVE_PROBE')&&!probeSent;
     if(probe) probeSent=true;
     const deltas=probe?[
-      [{role:'assistant',tool_calls:[{index:0,id:'call_grow_probe',type:'function',function:{name:'grow_save',arguments:JSON.stringify({revision:snapshot(locations(cwd).project).revision,markdown:'# Memory\\n- 底部导航使用原生 M3 指示器\\n- Verified CLI tool write'})}}]},null],
+      [{role:'assistant',tool_calls:[{index:0,id:'call_grow_probe',type:'function',function:{name:'grow_save',arguments:JSON.stringify({revision:snapshot(locations(cwd).project).revision,markdown:'# Memory\n- 底部导航使用原生 M3 指示器\n- Verified CLI tool write'})}}]},null],
       [{},'tool_calls']
     ]:[[{role:'assistant',content:'已处理'},null],[{},'stop']];
     for(const [delta,finish_reason] of deltas)
