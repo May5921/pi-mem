@@ -1,9 +1,9 @@
 {
   "name": "pi-grow",
-  "version": "0.1.0",
+  "version": "0.2.0-alpha.1",
   "private": true,
   "type": "module",
-  "description": "Local Markdown memory and evidence-based skill drafts for Pi",
+  "description": "Unified local Markdown memory, reflection and evidence-reviewed learning for Pi",
   "license": "MIT",
   "keywords": [
     "pi-package"
@@ -21,6 +21,7 @@
     "@earendil-works/pi-coding-agent": "1.10.0",
     "@earendil-works/pi-ai": "1.10.0",
     "@types/node": "24",
-    "typescript": "5.9.3"
+    "typescript": "5.9.3",
+    "typebox": "1.3.27"
   }
 }
