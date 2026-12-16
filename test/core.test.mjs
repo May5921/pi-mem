@@ -10,10 +10,10 @@ process.env.PI_CODING_AGENT_DIR = root;
 test.after(() => rmSync(root, { recursive: true, force: true }));
 function setup() {
   const cwd = mkdtempSync(join(root, 'proj-'));
-  const h = {},
+  const h = {}, tools = {},
     notices = [];
   const ctx = { cwd, isProjectTrusted: () => true, ui: { notify: (s) => notices.push(s) } };
-  grow({ on: (n, f) => (h[n] = f), registerCommand: (n, c) => (h[n] = c.handler) });
+  grow({ on: (n, f) => (h[n] = f), registerCommand: (n, c) => (h[n] = c.handler), registerTool: t => (tools[t.name] = t) });
   const start = (prompt) => h.before_agent_start({ messageType: 'user', prompt }, ctx);
   const end = async (aborted = false, stopReason = 'stop') => {
     h.agent_end({
@@ -26,6 +26,7 @@ function setup() {
     d: dirs(cwd)[0],
     h,
     ctx,
+    tool: (name, params) => tools[name].execute('test', params, undefined, undefined, ctx),
     start,
     end,
     cmd: async (s) => {
@@ -195,4 +196,36 @@ test('pause discards a late reflection', async () => {
   resolve({ stopReason: 'stop', content: [{ type: 'text', text: '过期的后台结果' }] });
   await result;
   assert.deepEqual(read(d), []);
+});
+
+test('unified tools share commands, stable IDs and project scope', async () => {
+  const a=setup(), b=setup();
+  const result=await a.tool('memory_write',{summary:'Project uses Rust'});
+  assert.equal(result.details.ok,true);
+  const id=read(a.d)[0].id;
+  assert.equal(read(a.d)[0].kind,'memory');
+  assert.match(await a.cmd('search Rust'),new RegExp(id));
+  assert.equal(JSON.parse((await b.tool('memory_search',{query:'Rust'})).content[0].text).length,0);
+  assert.equal((await a.tool('memory_write',{summary:'Project uses Go',replaceKey:id})).details.ok,true);
+  assert.equal(read(a.d)[0].id,id);
+  assert.equal(JSON.parse((await a.tool('memory_search',{query:'Rust'})).content[0].text).length,0);
+  assert.match(a.start('Project uses Go').message.content,/uses Go/);
+  assert.equal((await a.tool('memory_forget',{key:id})).details.ok,false);
+  a.start('forget memory '+id);
+  assert.equal((await a.tool('memory_forget',{key:id})).details.ok,true);
+  assert.equal(read(a.d).length,0);
+  assert.equal(existsSync(join(a.d,'previous.md')),false);
+});
+test('ordinary memory cannot bypass lesson evidence and trust', async () => {
+  const a=setup();
+  assert.equal((await a.tool('grow_learn',{text:'Check build output'})).details.ok,true);
+  const lesson=read(a.d)[0];
+  assert.equal(lesson.state,'trial');
+  assert.equal((await a.tool('memory_write',{summary:'Overwrite',replaceKey:lesson.id})).details.ok,false);
+  assert.equal((await a.tool('memory_read',{key:lesson.id})).details.ok,false);
+  a.ctx.isProjectTrusted=()=>false;
+  assert.equal((await a.tool('memory_write',{summary:'Untrusted'})).details.ok,false);
+  a.ctx.isProjectTrusted=()=>true;
+  await a.cmd('pause');
+  assert.equal((await a.tool('memory_write',{summary:'Paused'})).details.ok,false);
 });
