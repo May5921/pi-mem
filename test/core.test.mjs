@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import grow, { correction } from '../index.ts';
+import grow from '../index.ts';
 import { add, read, change, dirs, rate, recall, clean, searchScoped } from '../memory.ts';
 const root = mkdtempSync(join(tmpdir(), 'grow-unit-'));
 process.env.PI_CODING_AGENT_DIR = root;
@@ -126,36 +126,6 @@ test('candidate isolation, approval, undo and forget', async () => {
   assert.deepEqual(read(d), []);
   assert.equal(existsSync(join(d, 'previous.md')), false);
 });
-test('manual skill export requires two distinct observations', async () => {
-  const { cmd, d } = setup();
-  await cmd('learn 部署前检查产物');
-  const id = read(d)[0].id;
-  assert.match(await cmd('skill ' + id), /需要两条/);
-  for (const s of ['101', '102']) await cmd('good ' + id + ' ' + s);
-  await cmd('skill ' + id);
-  assert.match(readFileSync(join(d, 'drafts', 'grow-' + id, 'SKILL.md'), 'utf8'), /部署前检查产物/);
-});
-test('duplicate settlement does not rerun reflection', async () => {
-  const { cmd, start, end, ctx, h, d } = setup();
-  let n = 0;
-  ctx.modelRegistry = {
-    find: () => ({}),
-    complete: async () => {
-      n++;
-      return { stopReason: 'stop', content: [{ type: 'text', text: 'SKIP' }] };
-    },
-  };
-  await cmd('settings local/mock');
-  start('普通任务');
-  await end();
-  assert.equal(n, 0);
-  start('build');
-  for (const isError of [true, false]) h.tool_result({ toolName: 'bash', isError });
-  await end();
-  await end();
-  assert.equal(n, 1);
-  assert.deepEqual(read(d), []);
-});
 test('explicit global rules shared, project rules isolated', async () => {
   const a = setup(),
     b = setup();
@@ -164,10 +134,6 @@ test('explicit global rules shared, project rules isolated', async () => {
   await a.cmd('global remember global style');
   assert.match(b.start('style').message.content, /global style/);
   await a.cmd('global forget ' + read(dirs(a.cwd)[1])[0].id);
-});
-test('self-corrections are not treated as agent feedback', () => {
-  assert.equal(correction('不对，我之前说错了'), false);
-  assert.equal(correction('你这个不行啊'), true);
 });
 test('four concurrent Pi writers retain every update', async () => {
   const { d } = setup();
@@ -186,19 +152,6 @@ test('four concurrent Pi writers retain every update', async () => {
   );
   assert.equal(read(d).length, 4);
 });
-test('pause discards a late reflection', async () => {
-  const { cmd, start, end, ctx, d } = setup();
-  let resolve;
-  ctx.modelRegistry = { find: () => ({}), complete: () => new Promise((r) => (resolve = r)) };
-  await cmd('settings local/mock');
-  start('不对，底栏应该更紧凑');
-  const result = end();
-  await cmd('pause');
-  resolve({ stopReason: 'stop', content: [{ type: 'text', text: '过期的后台结果' }] });
-  await result;
-  assert.deepEqual(read(d), []);
-});
-
 test('unified tools share commands, stable IDs and project scope', async () => {
   const a=setup(), b=setup();
   const result=await a.tool('memory_write',{summary:'Project uses Rust'});
@@ -223,7 +176,7 @@ test('ordinary memory cannot bypass lesson evidence and trust', async () => {
   const lesson=read(a.d)[0];
   assert.equal(lesson.state,'trial');
   assert.equal((await a.tool('memory_write',{summary:'Overwrite',replaceKey:lesson.id})).details.ok,false);
-  assert.equal((await a.tool('memory_read',{key:lesson.id})).details.ok,false);
+  assert.deepEqual(JSON.parse((await a.tool('memory_search',{query:lesson.id})).content[0].text),[]);
   a.ctx.isProjectTrusted=()=>false;
   assert.equal((await a.tool('memory_write',{summary:'Untrusted'})).details.ok,false);
   a.ctx.isProjectTrusted=()=>true;
@@ -283,13 +236,30 @@ test('retrieval quality fixtures: relevant evidence, no-memory baseline, noise, 
   assert.equal(recall([...project,...global],'请帮我').split('底部导航使用原生 M3 指示器').length-1,1);
   assert.equal(recall(project.filter(e=>e.kind!=='rule'),'please help me use it'),'');
 });
-test('a model-proposed lesson prevents duplicate optional reflection',async()=>{
-  const a=setup();let calls=0;
-  a.ctx.modelRegistry={find:()=>({}),complete:async()=>{calls++;return {stopReason:'stop',content:[{type:'text',text:'SKIP'}]}}};
-  await a.cmd('settings local/mock');
-  a.start('不对，先检查构建');
-  await a.tool('grow_learn',{text:'检查构建产物'});
+
+test('minimal extension never invokes secondary model or registers removed interfaces',async()=>{
+  const a=setup();
+  let calls=0;
+  a.ctx.modelRegistry={complete:async()=>{calls++;throw Error('unexpected secondary model call');}};
+  assert.equal(a.h.tool_result,undefined);
+  a.start('不对，这次先取消');
+  await a.end();
   await a.end();
   assert.equal(calls,0);
+  assert.deepEqual(read(a.d),[]);
+  await a.cmd('learn 构建前检查产物');
+  const id=read(a.d)[0].id;
+  assert.match(await a.cmd('settings current'),/memory/);
+  assert.match(await a.cmd('skill '+id),/memory/);
   assert.equal(read(a.d).length,1);
+});
+test('exact ID search replaces separate read tool',async()=>{
+  const a=setup();
+  await a.tool('memory_write',{summary:'Stable project fact'});
+  const id=read(a.d)[0].id;
+  const hits=JSON.parse((await a.tool('memory_search',{query:id})).content[0].text);
+  assert.equal(hits[0].id,id);
+  assert.equal(hits[0].text,'Stable project fact');
+  await a.cmd('archive '+id);
+  assert.deepEqual(JSON.parse((await a.tool('memory_search',{query:id})).content[0].text),[]);
 });
