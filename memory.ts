@@ -14,7 +14,7 @@ import { randomUUID, createHash } from 'node:crypto';
 export type Entry = {
   id: string;
   state: 'trial' | 'active' | 'archived';
-  kind: 'rule' | 'lesson';
+  kind: 'rule' | 'lesson' | 'memory';
   ok: string[];
   bad: string[];
   date: string;
@@ -61,7 +61,7 @@ function parse(s: string): Entry[] {
       !Array.isArray(m.ok) ||
       !Array.isArray(m.bad) ||
       !['active', 'trial', 'archived'].includes(m.state) ||
-      !['rule', 'lesson'].includes(m.kind)
+      !['rule', 'lesson', 'memory'].includes(m.kind)
     )
       throw Error('记录结构错误');
     if (ids.has(id)) throw Error('重复 ID');
@@ -83,8 +83,12 @@ function encode(rows: Entry[]) {
 }
 function atomic(path: string, s: string) {
   const tmp = path + '.' + randomUUID();
-  writeFileSync(tmp, s, { mode: 0o600, flag: 'wx' });
-  renameSync(tmp, path);
+  try {
+    writeFileSync(tmp, s, { mode: 0o600, flag: 'wx' });
+    renameSync(tmp, path);
+  } finally {
+    if (existsSync(tmp)) unlinkSync(tmp);
+  }
 }
 export function change(d: string, fn: ((a: Entry[]) => void) | 'undo', purge = false) {
   mkdirSync(d, { recursive: true, mode: 0o700 });
@@ -126,7 +130,7 @@ export function change(d: string, fn: ((a: Entry[]) => void) | 'undo', purge = f
 }
 export function add(a: Entry[], s: string, kind: Entry['kind'] = 'lesson') {
   const text = clean(s);
-  const old = a.find((x) => x.text.toLowerCase() === text.toLowerCase());
+  const old = a.find((x) => x.kind === kind && x.text.normalize('NFKC').toLowerCase() === text.normalize('NFKC').toLowerCase());
   if (old) {
     if (old.state === 'archived') throw Error('已归档，请先 restore ' + old.id);
     if (kind === 'rule') {
@@ -139,7 +143,7 @@ export function add(a: Entry[], s: string, kind: Entry['kind'] = 'lesson') {
     id: randomUUID().replaceAll('-', '').slice(0, 10),
     text,
     kind,
-    state: kind === 'rule' ? 'active' : 'trial',
+    state: kind === 'lesson' ? 'trial' : 'active',
     date: new Date().toISOString().slice(0, 10),
     ok: [],
     bad: [],
@@ -148,6 +152,7 @@ export function add(a: Entry[], s: string, kind: Entry['kind'] = 'lesson') {
   return e;
 }
 export function rate(e: Entry, positive: boolean, proof: string) {
+  if (e.kind !== 'lesson') throw Error('Only lessons accept evidence');
   const key = hash(clean(proof)).slice(0, 16);
   if ([...e.ok, ...e.bad].includes(key)) return;
   if (e.state === 'archived') throw Error('请先 restore');
@@ -193,4 +198,28 @@ export function recall(rows: Entry[], q: string, limit = 640) {
     limit -= line.length + 1;
   }
   return out.join('\n');
+}
+
+/** Search only active data; trial lessons are accessible through /grow review. */
+export function search(rows: Entry[], query: string, limit = 5) {
+  if (!query.trim()) throw Error('Query required');
+  const q = terms(query.slice(0, 3000));
+  const n = Number.isFinite(limit) ? Math.max(1, Math.min(10, Math.floor(limit))) : 5;
+  return rows.filter(e => e.state === 'active')
+    .map(e => ({ e, score: [...q].reduce((sum,w) => sum + (terms(e.text).has(w) ? (w.startsWith('@') ? 4 : 1) : 0), 0) }))
+    .filter(x => x.score > 0 || x.e.id === query.trim())
+    .sort((a,b) => Number(b.e.id === query.trim()) - Number(a.e.id === query.trim()) || b.score - a.score)
+    .slice(0,n).map(x => x.e);
+}
+
+/** Stable-ID correction; no similarity-based deletion or implicit rule escalation. */
+export function replaceMemory(rows: Entry[], id: string, value: string) {
+  const e = rows.find(x => x.id === id && x.kind === 'memory' && x.state === 'active');
+  if (!e) throw Error('Active ordinary memory not found');
+  const text = clean(value);
+  if (rows.some(x => x.id !== id && x.kind === 'memory' && x.text.normalize('NFKC').toLowerCase() === text.normalize('NFKC').toLowerCase()))
+    throw Error('Duplicate memory; review existing record first');
+  e.text = text;
+  e.date = new Date().toISOString().slice(0,10);
+  return e;
 }
