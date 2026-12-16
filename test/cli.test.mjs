@@ -60,4 +60,15 @@ test('Pi CLI: install, baseline, native context recall, trust and no extra reque
   assert.ok(calls[4].messages.some(m=>m.role==='tool'));
   await ask('新会话检查记忆');
   assert.match(JSON.stringify(calls.at(-1)),/Verified CLI tool write/);
+  const session=join(dir,'persistent.jsonl');
+  const persistent=(prompt)=>cli('--approve','--provider','growtest','--model','stub','--session',session,'--no-tools','-p',prompt);
+  await persistent('first turn');
+  const old=snapshot(file);
+  save(file,old.revision,'# Memory\n- Updated unique grow memory');
+  await persistent('second turn');
+  const latest=JSON.stringify(calls.at(-1).messages);
+  assert.match(latest,/Updated unique grow memory/);
+  assert.doesNotMatch(latest,/Verified CLI tool write/);
+  assert.match(latest,/first turn/);
+
 });
