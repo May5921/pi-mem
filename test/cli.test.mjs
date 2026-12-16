@@ -14,12 +14,20 @@ test('Pi CLI: install, baseline, native context recall, trust and no extra reque
   for(const d of [agent,cwd,pkg]) mkdirSync(d);
   for(const f of ['index.ts','package.json']) cpSync(resolve(f),join(pkg,f));
   const calls=[];
+  let probeSent=false;
   const server=createServer(async(req,res)=>{
     let body='';for await(const data of req) body+=data;
-    calls.push(JSON.parse(body));
+    const request=JSON.parse(body);
+    calls.push(request);
     const base={id:'chatcmpl-local',object:'chat.completion.chunk',created:1,model:'stub'};
     res.writeHead(200,{'Content-Type':'text/event-stream'});
-    for(const [delta,finish_reason] of [[{role:'assistant',content:'已处理'},null],[{},'stop']])
+    const probe=body.includes('GROW_SAVE_PROBE')&&!probeSent;
+    if(probe) probeSent=true;
+    const deltas=probe?[
+      [{role:'assistant',tool_calls:[{index:0,id:'call_grow_probe',type:'function',function:{name:'grow_save',arguments:JSON.stringify({revision:snapshot(locations(cwd).project).revision,markdown:'# Memory\\n- 底部导航使用原生 M3 指示器\\n- Verified CLI tool write'})}}]},null],
+      [{},'tool_calls']
+    ]:[[{role:'assistant',content:'已处理'},null],[{},'stop']];
+    for(const [delta,finish_reason] of deltas)
       res.write('data: '+JSON.stringify({...base,choices:[{index:0,delta,finish_reason}]})+'\n\n');
     res.end('data: [DONE]\n\n');
   });
@@ -44,4 +52,12 @@ test('Pi CLI: install, baseline, native context recall, trust and no extra reque
   await ask('调整底栏',false);
   assert.doesNotMatch(JSON.stringify(calls.at(-1)),/原生 M3/);
   assert.equal(calls.length,3);
+  await cli('--approve','--provider','growtest','--model','stub','--no-session','-p','GROW_SAVE_PROBE');
+  assert.ok(probeSent);
+  assert.match(snapshot(file).text,/Verified CLI tool write/);
+  assert.equal(calls.length,5);
+  assert.ok(calls[3].tools.some(t=>t.function?.name==='grow_save'));
+  assert.ok(calls[4].messages.some(m=>m.role==='tool'));
+  await ask('新会话检查记忆');
+  assert.match(JSON.stringify(calls.at(-1)),/Verified CLI tool write/);
 });
