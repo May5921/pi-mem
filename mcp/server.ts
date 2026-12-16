@@ -9,14 +9,14 @@ import { createMemory } from "../core.ts";
 
 const dir = process.env.PI_MEM_DIR ?? undefined;
 const mem = createMemory({ dir });
-mem.ensureMeta();
+
 
 // ---------- 工具清单（MCP tools/list 输出） ----------
 const TOOLS = [
   {
     name: "memory_write",
     description:
-      "写一条长期记忆。自动检测同主题冲突：已存在相似条目 → replace 旧行（旧内容进历史节）；否则追加。type：user(身份偏好,永留)/feedback(纠正与方法)/project(进行中工作)/reference(外部位置)/experience(踩坑)。via：model=模型主动写，owner=主人直接给的关键信息。",
+      "Save durable user-supported memory; search before updating and use the exact replaceKey. Never save credentials or guesses.",
     inputSchema: {
       type: "object",
       properties: {
@@ -24,12 +24,12 @@ const TOOLS = [
           type: "string",
           enum: ["user", "feedback", "project", "reference", "experience"],
         },
-        summary: { type: "string", description: "一行摘要(≤60字)" },
+        summary: { type: "string", description: "One-line summary (1–240 characters)" },
         content: { type: "string", description: "细节正文（可选）" },
         via: { type: "string", enum: ["model", "owner"] },
         replaceKey: {
           type: "string",
-          description: "强制替换指定 hash key（可选）",
+          description: "Exact key of the record to correct",
         },
       },
       required: ["type", "summary"],
@@ -38,7 +38,7 @@ const TOOLS = [
   {
     name: "memory_search",
     description:
-      "本地 BM25 搜索全部记忆（索引 + Lore 细节），中文语义友好，零网络。",
+      "Local lexical search of current Markdown records; returns stable keys.",
     inputSchema: {
       type: "object",
       properties: {
@@ -51,7 +51,7 @@ const TOOLS = [
   {
     name: "memory_read",
     description:
-      "读取记忆文件全文（路径为 memory/ 下相对路径），或按索引行 hash key 读取。",
+      "Read a current record by key or records-v2/<key>.md.",
     inputSchema: {
       type: "object",
       properties: {
@@ -63,13 +63,13 @@ const TOOLS = [
   {
     name: "memory_status",
     description:
-      "报告记忆系统状态：索引行数、injected/adopted 计数、来源分布、活跃/休眠/待归档。",
+      "List current record count and keys.",
     inputSchema: { type: "object", properties: {} },
   },
   {
     name: "memory_forget",
     description:
-      "删除一条记忆（按 hash key）。删除前自动备份到 memory/recovery/，可回滚。",
+      "Delete current memory by key without creating a recovery copy; legacy files and transcripts are unchanged.",
     inputSchema: {
       type: "object",
       properties: { key: { type: "string" } },
@@ -78,7 +78,7 @@ const TOOLS = [
   },
   {
     name: "memory_prune",
-    description: "运行老化扫描并报告休眠/待归档条目。只报告不自动删除。",
+    description: "Read-only status; no automatic aging or deletion.",
     inputSchema: { type: "object", properties: {} },
   },
 ];
@@ -92,9 +92,9 @@ function handle(
     case "initialize":
       return {
         result: {
-          protocolVersion: "2024-11-05",
+          protocolVersion: ["2024-11-05", "2025-03-26", "2025-06-18"].includes(params?.protocolVersion) ? params.protocolVersion : "2024-11-05",
           capabilities: { tools: { listChanged: false } },
-          serverInfo: { name: "pi-mem", version: "1.1.0" },
+          serverInfo: { name: "pi-mem", version: "2.0.0-alpha.1" },
         },
       };
     case "ping":
@@ -174,7 +174,7 @@ rl.on("line", (line) => {
   try {
     msg = JSON.parse(trimmed);
   } catch {
-    console.error(`[pi-mem] 无法解析的消息: ${trimmed.slice(0, 120)}`);
+    console.error("[pi-mem] Invalid JSON-RPC input");
     return;
   }
   const id = msg.id;

@@ -1,7 +1,7 @@
 {
   "name": "pi-mem",
-  "version": "1.1.0",
-  "description": "第一性原理记忆引擎：纯 markdown + BM25 + 计数器，零依赖。三大不变量（可追溯性/价值信号/更新不变式）+ 隐私过滤。pi 扩展 / MCP server 双适配。",
+  "version": "2.0.0-alpha.1",
+  "description": "Local-first Markdown memory for Pi and MCP: explicit updates, real deletion from the active store, conservative retrieval.",
   "type": "module",
   "license": "MIT",
   "main": "./index.ts",
@@ -9,8 +9,18 @@
     ".": "./core.ts",
     "./mcp": "./mcp/server.ts"
   },
-  "keywords": ["pi", "memory", "mcp", "markdown", "bm25", "agent"],
+  "keywords": [
+    "pi",
+    "memory",
+    "mcp",
+    "markdown",
+    "bm25",
+    "agent"
+  ],
   "engines": {
     "node": ">=22.6"
+  },
+  "scripts": {
+    "test:v2": "node --experimental-strip-types --test tests/v2.test.mjs"
   }
 }
