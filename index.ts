@@ -179,7 +179,7 @@ export default function grow(pi: ExtensionAPI) {
       try {
         const [d] = permitted(ctx);
         // Require the current user turn to ask to forget, not merely a tool result.
-        if (!run || !/^(?:请(?:你)?\\s*)?(?:忘掉|忘记|删除记忆|清除记忆|forget(?: memory)?\\b)/i.test(run.prompt.trim())) throw Error('Use /grow forget ID or explicitly ask to forget a memory');
+        if (!run || !/^(?:请(?:你)?\s*)?(?:忘掉|忘记|删除记忆|清除记忆|forget(?: memory)?\b)/i.test(run.prompt.trim())) throw Error('Use /grow forget ID or explicitly ask to forget a memory');
         if (!run.prompt.includes(p.key)) throw Error('Specify the exact record ID or use /grow forget ID');
         change(d, rows=>{
           const i=rows.findIndex(x=>x.id===p.key && x.kind==='memory');
