@@ -13,6 +13,7 @@ export type Run = {
   failed: Set<string>;
   recovered: boolean;
   done: boolean;
+  learned?: boolean;
 };
 export function settings(dir: string) {
   const f = join(dir, 'settings.md');
