@@ -130,6 +130,7 @@ export function change(d: string, fn: ((a: Entry[]) => void) | 'undo', purge = f
 }
 export function add(a: Entry[], s: string, kind: Entry['kind'] = 'lesson') {
   const text = clean(s);
+  if (kind === 'memory' && a.some(x => x.kind === 'lesson' && x.text.normalize('NFKC').toLowerCase() === text.normalize('NFKC').toLowerCase())) throw Error('This text is a lesson; use the evidence review process');
   const old = a.find((x) => x.kind === kind && x.text.normalize('NFKC').toLowerCase() === text.normalize('NFKC').toLowerCase());
   if (old) {
     if (old.state === 'archived') throw Error('已归档，请先 restore ' + old.id);
@@ -206,7 +207,7 @@ export function search(rows: Entry[], query: string, limit = 5) {
   const q = terms(query.slice(0, 3000));
   const n = Number.isFinite(limit) ? Math.max(1, Math.min(10, Math.floor(limit))) : 5;
   return rows.filter(e => e.state === 'active')
-    .map(e => ({ e, score: [...q].reduce((sum,w) => sum + (terms(e.text).has(w) ? (w.startsWith('@') ? 4 : 1) : 0), 0) }))
+    .map(e => { const words = terms(e.text); return { e, score: [...q].reduce((sum,w) => sum + (words.has(w) ? (w.startsWith('@') ? 4 : 1) : 0), 0) }; })
     .filter(x => x.score > 0 || x.e.id === query.trim())
     .sort((a,b) => Number(b.e.id === query.trim()) - Number(a.e.id === query.trim()) || b.score - a.score)
     .slice(0,n).map(x => x.e);
@@ -217,7 +218,7 @@ export function replaceMemory(rows: Entry[], id: string, value: string) {
   const e = rows.find(x => x.id === id && x.kind === 'memory' && x.state === 'active');
   if (!e) throw Error('Active ordinary memory not found');
   const text = clean(value);
-  if (rows.some(x => x.id !== id && x.kind === 'memory' && x.text.normalize('NFKC').toLowerCase() === text.normalize('NFKC').toLowerCase()))
+  if (rows.some(x => x.id !== id && (x.kind === 'memory' || x.kind === 'lesson') && x.text.normalize('NFKC').toLowerCase() === text.normalize('NFKC').toLowerCase()))
     throw Error('Duplicate memory; review existing record first');
   e.text = text;
   e.date = new Date().toISOString().slice(0,10);
