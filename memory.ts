@@ -48,38 +48,55 @@ const file = (d: string) => join(d, 'MEMORY.md');
 function raw(d: string) {
   return existsSync(file(d)) ? readFileSync(file(d), 'utf8') : '';
 }
-function parse(s: string): Entry[] {
-  if (!s) return [];
-  const [head, ...parts] = s.trim().split(/^## /m);
-  if (head.trim() !== '# Pi Grow') throw Error('无法识别 MEMORY.md，已停止写入');
-  const ids = new Set<string>();
-  return parts.map((p) => {
-    const [id, meta, ...body] = p.trim().split('\n');
-    const m = JSON.parse(meta.match(/^<!-- (.*) -->$/)?.[1] || '');
-    if (
-      !/^[a-f0-9]{10}$/.test(id) ||
-      !Array.isArray(m.ok) ||
-      !Array.isArray(m.bad) ||
-      !['active', 'trial', 'archived'].includes(m.state) ||
-      !['rule', 'lesson', 'memory'].includes(m.kind)
-    )
+const sections = ['Facts and preferences', 'Rules', 'Lessons', 'Candidates', 'Archived'] as const;
+const section = (e: Entry) => e.state === 'archived' ? 'Archived' : e.state === 'trial' ? 'Candidates' : e.kind === 'rule' ? 'Rules' : e.kind === 'lesson' ? 'Lessons' : 'Facts and preferences';
+
+function parse(input: string): Entry[] {
+  if (!input.trim()) return [];
+  const s = input.replace(/\r\n/g, '\n').trim();
+  if (!s.startsWith('# Pi Grow') || s.split('\n')[0] !== '# Pi Grow') throw Error('无法识别 MEMORY.md，已停止写入');
+  const lines = s.split('\n').slice(1);
+  const ids = new Set<string>(), rows: Entry[] = [];
+  let group: string | undefined;
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i++];
+    if (!line.trim()) continue;
+    const heading = line.match(/^## (.+)$/);
+    if (heading && sections.includes(heading[1] as typeof sections[number])) {
+      group = heading[1];
+      continue;
+    }
+    const id = line.match(group ? /^### ([a-f0-9]{10})$/ : /^## ([a-f0-9]{10})$/)?.[1];
+    if (!id || ids.has(id)) throw Error('记录结构错误或重复 ID');
+    const m = JSON.parse(lines[i++]?.match(/^<!-- (.*) -->$/)?.[1] || '');
+    if (!Array.isArray(m.ok) || !Array.isArray(m.bad) || !['active','trial','archived'].includes(m.state) || !['rule','lesson','memory'].includes(m.kind) || typeof m.date !== 'string')
       throw Error('记录结构错误');
-    if (ids.has(id)) throw Error('重复 ID');
+    while (i < lines.length && !lines[i].trim()) i++;
+    const body: string[] = [];
+    if (group) {
+      const text = lines[i++]?.match(/^- (.+)$/)?.[1];
+      if (!text) throw Error('缺少记忆正文');
+      body.push(text);
+    } else {
+      // v0.1/v0.2 legacy format: all records are level-two headings.
+      while (i < lines.length && !/^## /.test(lines[i])) body.push(lines[i++]);
+    }
+    const e: Entry = {id,state:m.state,kind:m.kind,ok:m.ok,bad:m.bad,date:m.date,text:clean(body.join(' '))};
+    if (group && section(e) !== group) throw Error('记录分类与元数据不一致');
     ids.add(id);
-    return { ...m, id, text: clean(body.join(' ')) };
-  });
+    rows.push(e);
+  }
+  return rows;
 }
 export const read = (d: string) => parse(raw(d));
 function encode(rows: Entry[]) {
-  return (
-    '# Pi Grow\n\n' +
-    rows
-      .map(
-        ({ id, text, ...m }) =>
-          '## ' + id + '\n<!-- ' + JSON.stringify(m) + ' -->\n\n' + text + '\n\n',
-      )
-      .join('')
-  );
+  return '# Pi Grow\n\n' + sections.map(group => {
+    const entries = rows.filter(e => section(e) === group);
+    return '## ' + group + '\n\n' + entries.map(({id,text,...m}) =>
+      '### ' + id + '\n<!-- ' + JSON.stringify(m) + ' -->\n\n- ' + text + '\n\n'
+    ).join('');
+  }).join('');
 }
 function atomic(path: string, s: string) {
   const tmp = path + '.' + randomUUID();
@@ -163,7 +180,8 @@ export function rate(e: Entry, positive: boolean, proof: string) {
 }
 function terms(q: string) {
   const t = q.toLowerCase().normalize('NFKC');
-  const out = new Set(t.match(/[a-z0-9_./-]+/g) || []);
+  const stop = new Set(['a','an','the','to','of','is','it','in','on','for','and','or','with','this','that','please','help','me','can','you','i','we','use','using']);
+  const out = new Set((t.match(/[a-z0-9_./-]+/g) || []).filter(w=>w.length>=2 && !stop.has(w)));
   for (const m of t.match(/[\p{Script=Han}]+/gu) || []) {
     for (let i = 0; i < m.length - 1; i++) out.add(m.slice(i, i + 2));
   }
@@ -176,41 +194,40 @@ function terms(q: string) {
     if (re.test(t)) out.add('@' + k);
   return out;
 }
+// One ranking function for recall and explicit search; query evidence beats
+// stored popularity. Exact matches and rare terms outrank generic overlaps.
+function ranked<T extends Entry>(rows: T[], q: string, auto: boolean) {
+  const query = terms(q.slice(0,3000));
+  const active = rows.filter(e=>e.state==='active').map(e=>({e,words:terms(e.text)}));
+  const df = new Map<string,number>();
+  for (const {words} of active) for (const w of query) if(words.has(w)) df.set(w,(df.get(w)??0)+1);
+  return active.map(({e,words})=>{
+    const matched = [...query].filter(w=>words.has(w));
+    const exact = e.id===q.trim();
+    const strong = matched.some(w=>w.startsWith('@') || /^[a-z0-9]/.test(w)) || matched.length>=2 || (query.size<=2 && matched.length>0);
+    const score = matched.reduce((sum,w)=>sum+(w.startsWith('@')?4:1)*(1+Math.log((active.length+1)/((df.get(w)??0)+1))),0);
+    return {e,score,exact,strong};
+  }).filter(x=>auto ? (x.strong || x.e.kind==='rule') : (x.exact || x.score>0))
+    .sort((a,b)=>Number(b.exact)-Number(a.exact)||b.score-a.score);
+}
 export function recall(rows: Entry[], q: string, limit = 640) {
-  const query = terms(q.slice(0, 3000));
-  const ranked = rows
-    .filter((e) => e.state === 'active')
-    .map((e) => {
-      const words = terms(e.text);
-      let score = 0;
-      for (const w of query) if (words.has(w)) score += w.startsWith('@') ? 4 : 1;
-      return { e, score };
-    })
-    .filter((x) => x.score > 0 || x.e.kind === 'rule')
-    .sort(
-      (a, b) =>
-        b.score - a.score || b.e.ok.length - b.e.bad.length - (a.e.ok.length - a.e.bad.length),
-    );
-  const out: string[] = [];
-  for (const { e } of ranked) {
-    const line = '[' + e.id + ' ' + e.state + '] ' + e.text;
-    if (line.length + 1 > limit || out.length >= 4) continue;
-    out.push(line);
-    limit -= line.length + 1;
+  const out: string[] = [], seen = new Set<string>();
+  for (const {e} of ranked(rows,q,true)) {
+    const normalized = e.text.normalize('NFKC').toLowerCase();
+    if (seen.has(normalized)) continue;
+    const line = '['+e.id+' '+e.kind+'] '+e.text;
+    if (line.length+1>limit || out.length>=4) continue;
+    out.push(line); seen.add(normalized); limit-=line.length+1;
   }
   return out.join('\n');
 }
-
-/** Search only active data; trial lessons are accessible through /grow review. */
-export function search(rows: Entry[], query: string, limit = 5) {
+export function search<T extends Entry>(rows: T[],query:string,limit=5) {
   if (!query.trim()) throw Error('Query required');
-  const q = terms(query.slice(0, 3000));
-  const n = Number.isFinite(limit) ? Math.max(1, Math.min(10, Math.floor(limit))) : 5;
-  return rows.filter(e => e.state === 'active')
-    .map(e => { const words = terms(e.text); return { e, score: [...q].reduce((sum,w) => sum + (words.has(w) ? (w.startsWith('@') ? 4 : 1) : 0), 0) }; })
-    .filter(x => x.score > 0 || x.e.id === query.trim())
-    .sort((a,b) => Number(b.e.id === query.trim()) - Number(a.e.id === query.trim()) || b.score - a.score)
-    .slice(0,n).map(x => x.e);
+  const n = Number.isFinite(limit)?Math.max(1,Math.min(10,Math.floor(limit))):5;
+  return ranked(rows,query,false).slice(0,n).map(x=>x.e);
+}
+export function searchScoped(project: Entry[], global: Entry[], query: string, limit = 5) {
+  return search([...project.map(e=>({...e,scope:'project' as const})),...global.map(e=>({...e,scope:'global' as const}))],query,limit);
 }
 
 /** Stable-ID correction; no similarity-based deletion or implicit rule escalation. */
