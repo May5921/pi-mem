@@ -7,20 +7,20 @@ import { createServer } from 'node:http';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
 import { dirs, read } from '../memory.ts';
-test('Pi CLI: clean install, cross-process recall, optional reflection, trust', async (t) => {
+test('Pi CLI: clean install, cross-process recall, trust, no secondary model', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'pi-grow-cli-'));
   const agent = join(dir, 'agent'),
     cwd = join(dir, 'repo'),
     pkg = join(dir, 'pi-grow');
   for (const d of [agent, cwd, pkg]) mkdirSync(d);
-  for (const f of ['index.ts', 'memory.ts', 'grow.ts', 'package.json']) cpSync(resolve(f), join(pkg, f));
+  for (const f of ['index.ts', 'memory.ts', 'package.json']) cpSync(resolve(f), join(pkg, f));
   const calls = [];
   const server = createServer(async (req, res) => {
     let body = '';
     for await (const data of req) body += data;
     const b = JSON.parse(body);
     calls.push(b);
-    const text = body.includes('仅分析以下') ? '部署前核对产物目录' : '已处理';
+    const text = '已处理';
     const base = {
       id: 'chatcmpl-local',
       object: 'chat.completion.chunk',
@@ -96,8 +96,9 @@ test('Pi CLI: clean install, cross-process recall, optional reflection, trust', 
   await ask('调整底栏', false);
   assert.doesNotMatch(JSON.stringify(calls.at(-1)), /原生 M3/);
   assert.equal(calls.length, 3);
+  // Legacy opt-in settings must not restart the removed model pipeline.
   writeFileSync(join(d, 'settings.md'), 'current');
   await ask('不对，部署前请检查目录');
-  assert.equal(calls.length, 5);
-  assert.ok(read(d).some((e) => e.state === 'trial' && e.text === '部署前核对产物目录'));
+  assert.equal(calls.length, 4);
+  assert.equal(read(d).length, 1);
 });
